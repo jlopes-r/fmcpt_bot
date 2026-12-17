@@ -28,7 +28,7 @@ class MediaGroupUploadTest(unittest.IsolatedAsyncioTestCase):
     def _load_super_bot(self):
         return self.super_bot
 
-    async def test_instagram_status_checks_both_cookie_accounts(self):
+    async def test_instagram_status_checks_all_cookie_accounts(self):
         super_bot = self._load_super_bot()
         message = SimpleNamespace(
             chat=SimpleNamespace(id=123),
@@ -38,26 +38,36 @@ class MediaGroupUploadTest(unittest.IsolatedAsyncioTestCase):
         validations = [
             {'valid': False, 'reason': 'sessao invalida'},
             {'valid': True, 'reason': ''},
+            {'valid': True, 'reason': ''},
         ]
         with (
             patch.object(super_bot, 'ADMIN_ID', 456),
             patch.object(super_bot, 'chat_autorizado', return_value=True),
-            patch.object(super_bot, 'inspect_cookie_health', side_effect=['principal', 'secundaria']) as inspect,
+            patch.object(super_bot, 'inspect_cookie_health', side_effect=['principal', 'secundaria', 'terciaria']) as inspect,
             patch.object(super_bot, 'validate_cookie_health', new=AsyncMock(side_effect=validations)) as validate,
         ):
             await super_bot.cmd_ig_status(None, message)
 
         self.assertEqual(
             [call.args[0] for call in inspect.call_args_list],
-            [super_bot.COOKIE_PATH, super_bot.SECONDARY_COOKIE_PATH],
+            [
+                super_bot.COOKIE_PATH,
+                super_bot.SECONDARY_COOKIE_PATH,
+                super_bot.TERTIARY_COOKIE_PATH,
+            ],
         )
         self.assertEqual(
             [call.args[0] for call in validate.await_args_list],
-            [super_bot.COOKIE_PATH, super_bot.SECONDARY_COOKIE_PATH],
+            [
+                super_bot.COOKIE_PATH,
+                super_bot.SECONDARY_COOKIE_PATH,
+                super_bot.TERTIARY_COOKIE_PATH,
+            ],
         )
         report = '\n'.join(call.args[0] for call in message.reply_text.await_args_list)
         self.assertIn('Conta principal', report)
         self.assertIn('Conta secundaria', report)
+        self.assertIn('Conta terciaria', report)
 
     async def test_common_social_pipeline_sends_mixed_bundle_once_in_order(self):
         message = SimpleNamespace(

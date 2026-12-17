@@ -86,6 +86,14 @@ class InstagramFailureClassificationTest(unittest.TestCase):
             InstagramFailure.IP_RATE_LIMITED,
         )
 
+    def test_suspended_redirect_is_a_challenge(self):
+        self.assertEqual(
+            classify_instagram_response(
+                self.response(302, url="https://www.instagram.com/accounts/suspended/")
+            ),
+            InstagramFailure.CHALLENGE,
+        )
+
 
 class InstagramAccountPoolTest(unittest.TestCase):
     def setUp(self):
@@ -111,6 +119,29 @@ class InstagramAccountPoolTest(unittest.TestCase):
         self.assertFalse(self.pool.can_attempt(self.primary, "media_api"))
         self.assertTrue(self.pool.can_attempt(self.secondary, "media_api"))
         self.assertEqual(self.pool.health(self.primary).state, "cookie_invalid")
+
+    def test_auth_rejection_still_allows_one_ytdlp_fallback(self):
+        self.pool.report_failure(
+            self.primary,
+            "media_api",
+            InstagramFailure.COOKIE_INVALID,
+            "redirected to login",
+        )
+        self.assertFalse(self.pool.can_attempt(self.primary, "graphql"))
+        self.assertTrue(self.pool.can_attempt(self.primary, "ytdlp"))
+
+    def test_ytdlp_success_does_not_hide_auth_rejection(self):
+        self.pool.report_failure(
+            self.primary,
+            "media_api",
+            InstagramFailure.COOKIE_INVALID,
+            "redirected to login",
+        )
+        self.pool.report_success(self.primary, "ytdlp")
+        self.assertEqual(
+            self.pool.health(self.primary).state,
+            InstagramFailure.COOKIE_INVALID.value,
+        )
 
     def test_endpoint_circuit_opens_only_after_threshold(self):
         self.pool.report_failure(

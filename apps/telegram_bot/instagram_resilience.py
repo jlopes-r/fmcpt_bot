@@ -103,9 +103,11 @@ def classify_instagram_response(response: object) -> InstagramFailure | None:
     body = _response_text(response)
     if (
         "/challenge/" in final_url
+        or "/accounts/suspended" in final_url
         or "challenge_required" in body
         or "checkpoint_required" in body
         or "checkpoint_challenge_required" in body
+        or "account_suspended" in body
     ):
         return InstagramFailure.CHALLENGE
     if (
@@ -250,7 +252,17 @@ class InstagramAccountPool:
         account = self._accounts.get(account_id)
         if account is None:
             return False
-        if account.blocked_until > now:
+        # A web/API rejection does not prove that yt-dlp cannot use the
+        # session.  Instagram frequently redirects API requests to login or
+        # suspended pages while the media CDN still accepts the cookie.  Keep
+        # the web circuits closed, but allow one authenticated CDN fallback.
+        if (
+            account.blocked_until > now
+            and not (
+                endpoint == "ytdlp"
+                and account.state == InstagramFailure.COOKIE_INVALID.value
+            )
+        ):
             return False
         if endpoint != "ytdlp" and self._ip_blocked_until > now:
             return False
@@ -260,6 +272,20 @@ class InstagramAccountPool:
     def report_success(self, account_id: str, endpoint: str) -> None:
         now = self._clock()
         account = self._accounts[account_id]
+        if endpoint == "ytdlp" and account.state in {
+            InstagramFailure.COOKIE_INVALID.value,
+            InstagramFailure.CHALLENGE.value,
+        }:
+            # A public post may download through the CDN even when the web
+            # session is rejected.  Do not erase that authentication signal;
+            # the next health check should still ask the operator to renew
+            # cookies.
+            self._circuits.pop((account_id, endpoint), None)
+            self._accounts[account_id] = replace(
+                account,
+                last_success_at=now,
+            )
+            return
         self._accounts[account_id] = replace(
             account,
             state="healthy",

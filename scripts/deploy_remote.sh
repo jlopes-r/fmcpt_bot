@@ -18,6 +18,7 @@ SKIP_DEPENDENCIES=0
 SKIP_TESTS=0
 FORCE_RESTART=0
 PYTHON_BIN="${SUPERBOT_PYTHON:-python3.11}"
+BGUTIL_PROVIDER_DIR="${BGUTIL_YTDLP_POT_PROVIDER_DIR:-/home/juanl/bgutil-ytdlp-pot-provider}"
 
 usage() {
     cat <<'EOF'
@@ -322,6 +323,20 @@ else
     "$NEW_VENV/bin/python" -m pip install --disable-pip-version-check \
         -r "$PREVIEW_DIR/apps/telegram_bot/requirements.txt"
     "$NEW_VENV/bin/python" -m pip check
+fi
+
+# yt-dlp's current YouTube clients need both the EJS challenge solver and a
+# PO-token provider. Validate the external Deno provider before any service
+# restart; otherwise a dependency-only deploy could look healthy and fail on
+# the first YouTube request.
+if [[ "$SKIP_DEPENDENCIES" -eq 0 ]]; then
+    require_command deno
+    [[ "$BGUTIL_PROVIDER_DIR" == /* && "$BGUTIL_PROVIDER_DIR" != "/" ]] \
+        || fail "BGUTIL_YTDLP_POT_PROVIDER_DIR must be an absolute path"
+    [[ -f "$BGUTIL_PROVIDER_DIR/server/src/generate_once.ts" ]] \
+        || fail "bgutil-ytdlp-pot-provider script is missing: $BGUTIL_PROVIDER_DIR"
+    "$NEW_RUNTIME/bin/python" -m pip show yt-dlp-ejs bgutil-ytdlp-pot-provider >/dev/null \
+        || fail "yt-dlp EJS/PO-token provider packages are missing"
 fi
 
 log "Compiling the candidate source..."
