@@ -171,7 +171,7 @@ def build_download_options(
         options["extractor_args"] = {
             "youtube": {
                 "player_client": _csv_env(
-                    "YOUTUBE_PLAYER_CLIENTS", ("android", "web")
+                    "YOUTUBE_PLAYER_CLIENTS", ("mweb", "web_safari", "web")
                 )
             }
         }

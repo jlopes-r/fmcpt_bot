@@ -12,6 +12,7 @@ from contextvars import ContextVar
 from functools import wraps
 from collections.abc import Callable
 from functools import partial
+from urllib.parse import urlparse
 
 import aiohttp
 import yt_dlp
@@ -20,7 +21,7 @@ log = logging.getLogger(__name__)
 
 # Player clients mais robustos para contornar o bloqueio "confirm you're not a
 # bot" / "please sign in" do YouTube em vídeos específicos.
-YOUTUBE_CLIENTS_FALLBACK = ("tv", "ios", "mweb", "android")
+YOUTUBE_CLIENTS_FALLBACK = ("mweb", "web_safari", "web", "tv", "ios", "android")
 
 # Timeout máximo da chamada ao yt-dlp (extração + download). Sem timeout, um
 # vídeo bloqueado podia prender a thread e "enrolar" os downloads seguintes.
@@ -144,6 +145,14 @@ def _aplicar_opcoes_seguras(ydl_opts: dict) -> dict:
     return merged
 
 
+def _eh_url_youtube(url: str) -> bool:
+    try:
+        host = (urlparse(url).hostname or "").lower()
+    except (TypeError, ValueError):
+        return False
+    return host == "youtube.com" or host.endswith(".youtube.com") or host == "youtu.be"
+
+
 def processar_com_ytdlp(url, ydl_opts):
     """Executa o yt-dlp com opções de segurança mescladas."""
     with yt_dlp.YoutubeDL(_aplicar_opcoes_seguras(ydl_opts)) as ydl:
@@ -212,7 +221,7 @@ def processar_com_fallback(url, ydl_opts, msg_espera=None, loop=None, cancel_eve
     except Exception as e:
         if cancel_event is not None and cancel_event.is_set():
             raise DownloadCancelled("Download cancelado pelo usuário") from e
-        if "youtube.com" not in url:
+        if not _eh_url_youtube(url):
             raise
         log.warning(
             "yt-dlp falhou com os clients atuais (%s); tentando fallback %s",

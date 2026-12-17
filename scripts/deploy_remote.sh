@@ -17,6 +17,7 @@ RETAIN_VENVS=2
 SKIP_DEPENDENCIES=0
 SKIP_TESTS=0
 FORCE_RESTART=0
+PYTHON_BIN="${SUPERBOT_PYTHON:-python3.11}"
 
 usage() {
     cat <<'EOF'
@@ -66,7 +67,7 @@ require_command() { command -v "$1" >/dev/null 2>&1 || fail "required command no
 [[ "$STABILITY_SECONDS" =~ ^[0-9]+$ && "$STABILITY_SECONDS" -ge 3 ]] || fail "invalid stability window"
 [[ "$RETAIN_VENVS" =~ ^[0-9]+$ && "$RETAIN_VENVS" -ge 2 ]] || fail "retain count must be at least 2"
 
-for command_name in git python3 tar flock systemctl; do
+for command_name in git python3 "$PYTHON_BIN" tar flock systemctl; do
     require_command "$command_name"
 done
 
@@ -317,7 +318,7 @@ else
         rm -rf -- "$NEW_VENV"
     fi
     log "Creating the staged release venv (the current bot remains online)..."
-    python3 -m venv "$NEW_VENV"
+    "$PYTHON_BIN" -m venv "$NEW_VENV"
     "$NEW_VENV/bin/python" -m pip install --disable-pip-version-check \
         -r "$PREVIEW_DIR/apps/telegram_bot/requirements.txt"
     "$NEW_VENV/bin/python" -m pip check
