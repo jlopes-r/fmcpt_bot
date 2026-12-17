@@ -63,6 +63,10 @@ _instagram_account_pool = InstagramAccountPool(
 _instagram_account_rotation = InstagramAccountRotation(
     int(_bounded_env_number('IG_ACCOUNT_MAX_CONSECUTIVE', 5, 1, 100))
 )
+# @fmcpt is the secondary slot. Keep it as the final fallback while its
+# cookies are being renewed; the primary and tertiary accounts remain
+# independent and continue to rotate ahead of it.
+_IG_LAST_ACCOUNT_SLOT = os.getenv('IG_LAST_ACCOUNT_SLOT', 'secondary').strip().lower()
 _active_ig_account: ContextVar[str | None] = ContextVar(
     'active_instagram_account', default=None
 )
@@ -710,6 +714,42 @@ async def validate_cookie_health(cookie_path: str) -> dict:
 def _build_cookie_header(cookies: dict) -> str:
     """Monta a string Cookie: para o header HTTP."""
     return '; '.join(f'{k}={v}' for k, v in cookies.items())
+
+
+def _order_instagram_cookie_slots(
+    slots: tuple[tuple[str, str], ...],
+) -> tuple[tuple[str, str], ...]:
+    """Rotate usable accounts while keeping quarantined/secondary slots last.
+
+    A circuit is per cookie file, not global.  Sorting the already registered
+    accounts here prevents a stale cooldown from making a healthy account look
+    unavailable, and keeps the account currently being renewed as the final
+    fallback instead of the preferred account.
+    """
+    configured = tuple((label, path) for label, path in slots if path)
+    if len(configured) < 2:
+        return configured
+
+    last = [slot for slot in configured if slot[0].casefold() == _IG_LAST_ACCOUNT_SLOT]
+    candidates = [slot for slot in configured if slot[0].casefold() != _IG_LAST_ACCOUNT_SLOT]
+    quarantined: list[tuple[str, str]] = []
+    healthy: list[tuple[str, str]] = []
+    now = time.time()
+    for slot in candidates:
+        account_id = _instagram_account_pool.register(*slot)
+        health = _instagram_account_pool.health(account_id)
+        if (
+            health.state in {InstagramFailure.COOKIE_INVALID.value, InstagramFailure.CHALLENGE.value}
+            and health.blocked_until > now
+        ):
+            quarantined.append(slot)
+        else:
+            healthy.append(slot)
+
+    ordered = list(_instagram_account_rotation.order(tuple(healthy))) if healthy else []
+    ordered.extend(quarantined)
+    ordered.extend(last)
+    return tuple(ordered)
 
 
 def _profile_is_complete(profile: dict | None) -> bool:
@@ -2145,8 +2185,8 @@ async def download_instagram(
     tertiary_cookie_path: str = "",
 ) -> dict | None:
     """
-    Download autenticado com duas contas, alternando a preferencia a cada
-    bloco de requisicoes.
+    Download autenticado com três contas, alternando a preferência entre as
+    contas principais e mantendo a conta secundária como último fallback.
 
     Para cada conta configurada, tenta as rotas autenticadas adequadas ao tipo
     de URL e depois o yt-dlp com uma copia dos mesmos cookies. A conta
@@ -2179,7 +2219,7 @@ async def download_instagram(
         log.warning("❌ Não foi possível extrair shortcode de: %s", url)
         return None
 
-    cookie_slots = _instagram_account_rotation.order((
+    cookie_slots = _order_instagram_cookie_slots((
         ("primary", cookie_path),
         ("secondary", secondary_cookie_path),
         ("tertiary", tertiary_cookie_path),
@@ -2207,11 +2247,11 @@ async def download_instagram(
                 primary_failed = True
             continue
         account_id = _instagram_account_pool.register(slot, path)
-        if account_id not in attempted_account_ids:
-            attempted_account_ids.append(account_id)
         cookies = _load_cookies_from_file(path)
         if not cookies or 'sessionid' not in cookies:
             log.warning("🍪 Cookies Instagram %s vazios ou invalidos", slot)
+            if account_id not in attempted_account_ids:
+                attempted_account_ids.append(account_id)
             _instagram_account_pool.report_failure(
                 account_id,
                 'cookie_file',
@@ -2222,6 +2262,21 @@ async def download_instagram(
                 primary_failed = True
             record_authentication_failure(slot, account_id)
             continue
+
+        # Do not report a previously quarantined account as if it failed this
+        # request.  In particular, one stale circuit must not make the error
+        # message claim that all other accounts rejected the session too.
+        if not any(
+            _instagram_account_pool.can_attempt(account_id, endpoint)
+            for endpoint in ('media_api', 'graphql', 'embed', 'ytdlp')
+        ):
+            log.info(
+                "Instagram conta %s continua em cooldown; mantendo as demais contas independentes",
+                slot,
+            )
+            continue
+        if account_id not in attempted_account_ids:
+            attempted_account_ids.append(account_id)
 
         log.info("🍪 Tentando conta Instagram %s", slot)
         if _is_highlight(url):

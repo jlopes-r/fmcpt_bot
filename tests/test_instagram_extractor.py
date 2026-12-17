@@ -647,6 +647,29 @@ class InstagramExtractorTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result["_primary_cookie_failed"])
         self.assertEqual(api.await_count, 1)
 
+    def test_secondary_account_is_last_fallback_without_affecting_others(self):
+        slots = (
+            ("primary", "primary.txt"),
+            ("secondary", "secondary.txt"),
+            ("tertiary", "tertiary.txt"),
+        )
+        secondary = ig._instagram_account_pool.register(*slots[1])
+        ig._instagram_account_pool.report_failure(
+            secondary,
+            "media_api",
+            ig.InstagramFailure.COOKIE_INVALID,
+            "login_required",
+        )
+
+        ordered = ig._order_instagram_cookie_slots(slots)
+
+        self.assertEqual(ordered[-1][0], "secondary")
+        self.assertEqual({label for label, _ in ordered[:-1]}, {"primary", "tertiary"})
+        self.assertTrue(ig._instagram_account_pool.can_attempt(
+            ig._instagram_account_pool.register("primary", "primary.txt"),
+            "media_api",
+        ))
+
     async def test_both_rejected_accounts_raise_specific_alert_error(self):
         reel_url = "https://www.instagram.com/reel/DNBCJoiOp9J/"
         ig.reset_cookies_bad()
