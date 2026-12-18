@@ -6,7 +6,7 @@ set -Eeuo pipefail
 IFS=$'\n\t'
 umask 027
 
-REPO_DIR="/home/juanl/bot"
+REPO_DIR="/home/juanl/fmcpt_bot"
 SERVICE="superbot.service"
 COMMANDS_SERVICE="comandosbot.service"
 BRANCH="main"
@@ -23,7 +23,7 @@ BGUTIL_PROVIDER_DIR="${BGUTIL_YTDLP_POT_PROVIDER_DIR:-/home/juanl/bgutil-ytdlp-p
 usage() {
     cat <<'EOF'
 Usage: deploy_remote.sh [options]
-  --repo PATH                 Repository path (default: /home/juanl/bot)
+  --repo PATH                 Repository path (default: /home/juanl/fmcpt_bot)
   --service NAME              systemd unit (default: superbot.service)
   --commands-service NAME     Secondary commands unit (default: comandosbot.service)
   --branch NAME               Remote branch (default: main)
