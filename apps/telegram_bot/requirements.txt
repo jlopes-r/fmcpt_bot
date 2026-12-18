@@ -2,7 +2,7 @@
 # Fontes diretas: requirements.in. Dependencias transitivas tambem ficam fixas.
 Pyrogram==2.0.106
 TgCrypto==1.2.5
-yt-dlp==2026.12.12
+yt-dlp==2026.10.21
 yt-dlp-ejs==0.9.0
 bgutil-ytdlp-pot-provider==2.0.2
 curl-cffi==0.16.3
